@@ -94,18 +94,31 @@ def norm_phone(raw: str) -> str:
     return d
 
 
+def go(page, url):
+    """Открыть страницу; при медленной связи (VPN) — до 3 попыток."""
+    last = None
+    for attempt in range(3):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=90000)
+            return
+        except PWTimeout as e:
+            last = e
+            print(f"(медленно, повтор {attempt + 2}/3) ", end="", flush=True)
+    raise last
+
+
 def login(page, base, phone, password):
-    page.goto(base + "/login")
+    go(page, base + "/login")
     page.fill('input[inputmode="tel"]', phone)
     page.fill('input[type="password"]', password)
     page.click('button[type="submit"]')
     try:
-        page.wait_for_url(lambda u: "/login" not in u, timeout=20000)
+        page.wait_for_url(lambda u: "/login" not in u, timeout=60000)
     except PWTimeout:
         err = page.locator('[role="alert"], .text-clay, .text-red-700').first
         text = err.inner_text() if err.count() else "страница входа не пропустила"
         raise RuntimeError(f"вход не удался: {text}")
-    page.wait_for_load_state("networkidle")
+    page.wait_for_load_state("load")
 
 
 API = ""
@@ -174,7 +187,8 @@ def main():
         S = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, **common).new_page()
         for p in (A, T, S):
             p.on("dialog", lambda d: d.accept())
-            p.set_default_timeout(20000)
+            p.set_default_timeout(45000)
+            p.set_default_navigation_timeout(90000)
         errors_5xx: list[str] = []
         for who, p in (("админ", A), ("учитель", T), ("ученик", S)):
             p.on("response", lambda r, who=who: errors_5xx.append(f"{who}: {r.status} {r.url}") if r.status >= 500 else None)
@@ -191,7 +205,7 @@ def main():
 
         def s1_2():
             need("admin")
-            A.goto(base + "/admin")
+            go(A, base + "/admin")
             A.get_by_role("button", name="Категории").first.click()
             A.get_by_label("Новая категория").fill(COURSE)
             A.get_by_role("button", name="Создать").click()
@@ -229,20 +243,20 @@ def main():
         print("Часть 2. Ученик (телефон)")
 
         def s2_1():
-            S.goto(base + "/register")
+            go(S, base + "/register")
             S.get_by_label("Имя").fill("Тест")
             S.get_by_label("Фамилия").fill(student_last)
             S.get_by_label("Телефон").fill(student_phone)
             S.get_by_label("Пароль").fill(student_pass)
             S.get_by_role("button", name="Зарегистрироваться").click()
-            S.wait_for_url(lambda u: "/register" not in u, timeout=20000)
+            S.wait_for_url(lambda u: "/register" not in u, timeout=60000)
             flags["student"] = True
         step("2.1", "Регистрация нового ученика", S, s2_1)
 
         def s2_2():
             need("student", "course")
-            S.goto(base + "/catalog")
-            S.wait_for_load_state("networkidle")
+            go(S, base + "/catalog")
+            S.wait_for_load_state("load")
             S.get_by_text(COURSE, exact=True).first.click()
             S.get_by_role("button", name="Подать заявку").first.click()
             S.get_by_text(re.compile("рассмотрени", re.I)).first.wait_for()
@@ -253,8 +267,8 @@ def main():
 
         def s3_1():
             login(T, base, teacher_phone, teacher_pass)
-            T.goto(base + "/teacher")
-            T.wait_for_load_state("networkidle")
+            go(T, base + "/teacher")
+            T.wait_for_load_state("load")
             T.get_by_role("heading", name=re.compile("Доброе|Добрый")).wait_for()
             # подсказки первого входа, если показались
             if T.get_by_role("button", name="Пропустить").count():
@@ -265,7 +279,7 @@ def main():
 
         def s3_2():
             need("teacher", "student")
-            T.goto(base + "/teacher/applications")
+            go(T, base + "/teacher/applications")
             row = T.locator("li").filter(has_text=student_last).first
             row.get_by_role("button", name="Одобрить").click()
             row.wait_for(state="detached")
@@ -273,11 +287,11 @@ def main():
 
         def s3_3():
             need("teacher", "course")
-            T.goto(base + "/teacher/categories")
+            go(T, base + "/teacher/categories")
             T.get_by_text(COURSE, exact=True).first.click()
             T.wait_for_url(re.compile(r"/teacher/categories/\d+"))
             ctx_info["category_id"] = int(re.search(r"/categories/(\d+)", T.url).group(1))
-            T.wait_for_load_state("networkidle")
+            T.wait_for_load_state("load")
         step("3.3", "Курс открыт в «Мои курсы»", T, s3_3)
 
         def s3_4():
@@ -394,7 +408,7 @@ def main():
             need("student", "lesson")
             if "lesson_id" not in ctx_info:
                 raise Skip("неизвестен номер урока")
-            S.goto(lesson_url())
+            go(S, lesson_url())
             S.get_by_role("heading", name=LESSON).first.wait_for()
             S.get_by_text("Мини-тест").first.wait_for()
         step("4.1", "Урок открывается у ученика", S, s4_1)
@@ -429,7 +443,7 @@ def main():
 
         def s4_5():
             need("student")
-            S.goto(base + "/tests")
+            go(S, base + "/tests")
             S.get_by_text(LESSON).first.wait_for()
             S.get_by_text("Пройден").first.wait_for()
         step("4.5", "«Мои тесты»: урок пройден", S, s4_5)
@@ -439,14 +453,14 @@ def main():
 
         def s5_1():
             need("teacher", "submitted")
-            T.goto(base + "/teacher")
+            go(T, base + "/teacher")
             T.get_by_text(re.compile("новый результат|новых результат", re.I)).first.wait_for()
             T.get_by_text("Ждут вашей оценки").first.wait_for()
         step("5.1", "«Сегодня»: новый результат и работа на проверку", T, s5_1)
 
         def s5_2():
             need("teacher", "submitted")
-            T.goto(f"{base}/teacher/lessons/{ctx_info['lesson_id']}/homework")
+            go(T, f"{base}/teacher/lessons/{ctx_info['lesson_id']}/homework")
             T.get_by_text(student_last).first.wait_for()
         step("5.2", "Страница «Результаты учеников»", T, s5_2)
 
@@ -489,7 +503,7 @@ def main():
             if wait > 0:
                 print(f"(ждём срок сдачи ~{int(wait)} с) ", end="", flush=True)
                 time.sleep(wait)
-            S.goto(lesson_url())
+            go(S, lesson_url())
             S.get_by_text("Разбор вашей лучшей попытки").first.wait_for()
             S.get_by_text("ваш выбор").filter(visible=True).first.wait_for()
         step("6.1", "После срока: оценка и разбор с правильными ответами", S, s6_1)
@@ -504,8 +518,8 @@ def main():
         print("Часть 7. Корзина")
 
         def open_course():
-            T.goto(f"{base}/teacher/categories/{ctx_info['category_id']}")
-            T.wait_for_load_state("networkidle")
+            go(T, f"{base}/teacher/categories/{ctx_info['category_id']}")
+            T.wait_for_load_state("load")
 
         def open_lesson():
             row = T.locator("li button[aria-expanded]", has_text=LESSON).first
@@ -532,7 +546,7 @@ def main():
             open_lesson()
             T.get_by_role("button", name="Удалить урок").click()
             T.get_by_text(re.compile("перенесён в корзину")).first.wait_for()
-            T.goto(base + "/teacher/trash")
+            go(T, base + "/teacher/trash")
             T.get_by_text(LESSON).first.wait_for()
         step("7.3", "Урок в «Корзине»", T, s7_3)
 
@@ -543,7 +557,7 @@ def main():
             open_course()
             T.locator("li button[aria-expanded]", has_text=LESSON).first.wait_for()
             if flags.get("minitest"):
-                S.goto(base + "/tests")
+                go(S, base + "/tests")
                 S.get_by_text("Пройден").first.wait_for()
         step("7.4", "«Восстановить»: урок на месте, результат ученика сохранён", T, s7_4)
 
@@ -558,7 +572,7 @@ def main():
                 open_course()
                 T.get_by_role("button", name="Удалить раздел").first.click()
                 T.wait_for_timeout(1200)
-                T.goto(base + "/teacher/trash")
+                go(T, base + "/teacher/trash")
                 item = T.locator("li", has_text=SECTION).first
                 item.get_by_role("button", name="Удалить навсегда").click()
                 item.get_by_role("button", name="Да, удалить навсегда").click()
