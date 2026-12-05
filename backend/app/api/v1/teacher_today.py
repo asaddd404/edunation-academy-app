@@ -20,6 +20,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.homework_auto import _problem_items, _results_rows, _signals
+from app.core.rich_content import has_rich_text
 from app.database import get_db
 from app.deps import require_role
 from app.models.application import Application, ApplicationStatusEnum
@@ -103,7 +104,7 @@ async def teacher_today(
     for lesson, course in lessons.values():
         entry = courses.setdefault(course.id, {"id": course.id, "name": course.name, "lessons": 0, "with_homework": 0})
         entry["lessons"] += 1
-        has_hw = task_counts.get(lesson.id, 0) > 0 or bool((lesson.homework_assignment or "").strip())
+        has_hw = task_counts.get(lesson.id, 0) > 0 or has_rich_text(lesson.homework_assignment)
         if has_hw:
             entry["with_homework"] += 1
         else:

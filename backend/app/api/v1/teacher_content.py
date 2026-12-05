@@ -16,7 +16,7 @@ from app.core.authorization import (
     assert_teacher_owns_section,
 )
 from app.core.lesson_files import still_referenced
-from app.core.rich_content import orphaned_image_paths
+from app.core.rich_content import has_rich_text, orphaned_image_paths
 from app.core.trash import trash_lesson, trash_section
 from app.core.presentation import presentation_link
 from app.core.storage import (
@@ -186,7 +186,7 @@ async def list_category_sections(
         for summary in payload.lessons:
             summary.question_count = counts.get(summary.id, 0)
             summary.auto_hw_tasks = hw_counts.get(summary.id, 0)
-            summary.has_homework = bool((by_id[summary.id].homework_assignment or "").strip()) or summary.auto_hw_tasks > 0
+            summary.has_homework = has_rich_text(by_id[summary.id].homework_assignment) or summary.auto_hw_tasks > 0
         out.append(payload)
     return out
 
