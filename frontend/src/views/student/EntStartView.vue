@@ -40,16 +40,30 @@ const isTimed = ref(true);
 const durationMinutes = computed(() => calcExamDurationMinutes(selectedSubjectIds.value.length));
 const durationLabel = computed(() => formatExamDuration(durationMinutes.value));
 
-const canStart = computed(() => selectedSubjectIds.value.length > 0 && questionsPerSubject.value >= 1);
+const canStart = computed(
+  () => selectedSubjectIds.value.length > 0 && (!needsQuestionCount.value || questionsPerSubject.value >= 1),
+);
 
 // A profile subject is always the 40-question ЕНТ structure, whatever the
 // per-subject number says.
 const PROFILE_QUESTION_COUNT = 40;
+/** How many questions the subject's test has, when that is fixed: a
+ * profile subject is always 40, a subject with per-type quotas (the
+ * compulsory ЕНТ subjects: 20 / 10 / 10) is their sum -- the server draws
+ * exactly that and ignores «Вопросов на предмет». Null: the subject has no
+ * quotas, and the number typed below decides. */
+function fixedCount(subject: EntSubject | undefined): number | null {
+  if (!subject) return null;
+  if (subject.is_profile) return PROFILE_QUESTION_COUNT;
+  const quotas =
+    subject.single_choice_count + subject.multiple_choice_count + subject.matching_count + subject.short_answer_count;
+  return quotas > 0 ? quotas : null;
+}
+const selectedSubjects = computed(() => subjects.value.filter((s) => selectedSubjectIds.value.includes(s.id)));
+/** The number field matters only for a selected subject without a fixed size. */
+const needsQuestionCount = computed(() => selectedSubjects.value.some((s) => fixedCount(s) === null));
 const totalQuestions = computed(() =>
-  selectedSubjectIds.value.reduce((sum, id) => {
-    const profile = subjects.value.find((s) => s.id === id)?.is_profile;
-    return sum + (profile ? PROFILE_QUESTION_COUNT : questionsPerSubject.value || 0);
-  }, 0),
+  selectedSubjects.value.reduce((sum, s) => sum + (fixedCount(s) ?? (questionsPerSubject.value || 0)), 0),
 );
 
 /** A failed load, said as such -- it used to fall through to the empty
@@ -258,7 +272,7 @@ function historyTone(s: EntSimulationSummary): string {
                 <SubjectIcon :name="subject.name" class="h-6 w-6" />
               </span>
               <span class="text-sm font-medium text-ink">{{ capitalize(subject.name) }}</span>
-              <!-- A profile subject's test is always 40 questions; its bank size
+              <!-- A fixed-size test (profile: 40, compulsory: its quotas); its bank size
                    (both languages together, e.g. 80) next to that read as an
                    80-question test, so a profile card shows only the test size. -->
               <span v-if="subject.is_profile" class="text-[11px] text-ink-3">профильный предмет</span>
@@ -266,7 +280,7 @@ function historyTone(s: EntSimulationSummary): string {
                 class="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors duration-200"
                 :class="selectedSubjectIds.includes(subject.id) ? 'bg-moss/20 text-moss' : 'bg-paper-2 text-ink-2'"
               >
-                <template v-if="subject.is_profile">{{ PROFILE_QUESTION_COUNT }} вопр. в тесте</template>
+                <template v-if="fixedCount(subject) !== null">{{ fixedCount(subject) }} вопр. в тесте</template>
                 <template v-else>
                   {{ subject.question_count }} {{ pluralRu(subject.question_count, ["вопрос", "вопроса", "вопросов"]) }}
                 </template>
@@ -302,7 +316,7 @@ function historyTone(s: EntSimulationSummary): string {
 
           <p class="font-medium text-ink">Параметры</p>
 
-          <label class="block text-sm sm:w-1/2">
+          <label v-if="needsQuestionCount" class="block text-sm sm:w-1/2">
             <span class="mb-1.5 block font-medium text-ink-2">Вопросов на предмет</span>
             <input v-model.number="questionsPerSubject" type="number" min="1" max="50" class="input" />
           </label>
