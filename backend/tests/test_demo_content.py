@@ -40,20 +40,43 @@ def test_profile_subjects_are_exactly_the_ent_structure(key):
 
 
 @pytest.mark.parametrize("key", ["questions", "questions_kk"])
-def test_ent_bank_covers_quotas_with_every_question_type(key):
-    """Both languages: a simulation in Kazakh draws only Kazakh questions, so
-    each language needs the full quota of every type on its own."""
-    for subject in SUBJECTS:
-        if subject["profile"]:
-            continue
-        by_type = {}
-        for q in subject[key]:
-            by_type[q["qtype"].value] = by_type.get(q["qtype"].value, 0) + 1
-        assert len(subject[key]) == 40
-        assert set(by_type) == {"single", "multiple", "matching", "short_answer"}
+def test_compulsory_subjects_follow_the_ent_rules(key):
+    """History of Kazakhstan 20, Mathematical literacy 10, Reading literacy
+    10: single choice only, one correct answer of four, 1 point -- and each
+    language's bank covers its quota on its own."""
+    compulsory = {s["name"]: s for s in SUBJECTS if not s["profile"]}
+    assert {name: s["quotas"]["single"] for name, s in compulsory.items()} == {
+        "История Казахстана": 20, "Математическая грамотность": 10, "Грамотность чтения": 10,
+    }
+    for subject in compulsory.values():
         quotas = subject["quotas"]
-        assert by_type["single"] >= quotas["single"] and by_type["multiple"] >= quotas["multiple"]
-        assert by_type["matching"] >= quotas["matching"] and by_type["short_answer"] >= quotas["short"]
+        assert quotas["multiple"] == quotas["matching"] == quotas["short"] == 0
+        assert len(subject[key]) >= quotas["single"]
+        for q in subject[key]:
+            assert q["qtype"].value == "single" and q["max_score"] == 1, q["text"]
+            assert len(q["choices"]) == 4 and sum(c for _, c in q["choices"]) == 1, q["text"]
+
+
+def test_full_ent_is_140_points_in_120_questions():
+    """Three compulsory subjects and a profile pair."""
+    from app.demo.ent_subjects import COMPULSORY_SLUGS, PROFILE_PAIRS
+
+    by_slug = {s["slug"]: s for s in SUBJECTS}
+    for pair in PROFILE_PAIRS:
+        chosen = [by_slug[slug] for slug in COMPULSORY_SLUGS + list(pair)]
+        questions = sum(40 if s["profile"] else s["quotas"]["single"] for s in chosen)
+        points = sum(50 if s["profile"] else s["quotas"]["single"] for s in chosen)
+        assert (questions, points) == (120, 140)
+
+
+def test_auto_homework_shows_every_task_type():
+    from app.core.homework_tasks import TASK_TYPES
+    from app.demo.auto_homework import AUTO_HOMEWORK
+
+    used = {task["type"] for hw in AUTO_HOMEWORK.values() for task in hw["tasks"]}
+    assert used == set(TASK_TYPES)
+    # And one homework has all nine, for showing the student's side live.
+    assert any({t["type"] for t in hw["tasks"]} == set(TASK_TYPES) for hw in AUTO_HOMEWORK.values())
 
 
 def test_demo_choices_are_not_all_in_first_position():
