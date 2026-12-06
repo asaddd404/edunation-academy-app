@@ -13,7 +13,7 @@ import {
   Video,
 } from "@lucide/vue";
 import { isAxiosError } from "axios";
-import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
 import {
@@ -39,6 +39,7 @@ import { deleteLessonVideo, getTeacherLesson, uploadLessonVideo } from "@/api/vi
 import PresentationViewer from "@/components/media/PresentationViewer.vue";
 import HwBuilder from "@/components/autohw/HwBuilder.vue";
 import QuestionBank from "@/components/course/QuestionBank.vue";
+import RichContent from "@/components/richtext/RichContent.vue";
 import PageContainer from "@/components/layout/PageContainer.vue";
 import PageHeader from "@/components/layout/PageHeader.vue";
 import BaseBadge from "@/components/ui/BaseBadge.vue";
@@ -47,7 +48,15 @@ import BaseInput from "@/components/ui/BaseInput.vue";
 import type { Category, LessonSummary, Section, VideoStatus } from "@/types";
 import { useToastStore } from "@/stores/toast";
 import { describeApiError } from "@/utils/apiError";
+import { isRichDocEmpty, parseRichContent } from "@/utils/richContent";
 import { pluralRu } from "@/utils/subjectTheme";
+
+/** Whether a description/homework field holds anything a student sees. */
+function hasText(raw: string | null | undefined): boolean {
+  const parsed = parseRichContent(raw);
+  if (parsed.kind === "empty") return false;
+  return parsed.kind === "rich" ? !isRichDocEmpty(parsed.doc) : true;
+}
 
 // TipTap is most of this page's bundle and only a lesson form uses it, so the
 // section list renders before the editor has downloaded.
@@ -171,6 +180,25 @@ const LESSON_STEPS: { key: LessonStep; label: string }[] = [
   { key: "homework", label: "Домашка" },
 ];
 const lessonStep = reactive<Record<number, LessonStep>>({});
+
+// The written homework from before the auto-checked constructor (the
+// lesson's text field). Loaded when the «Домашка» step opens, so a teacher
+// sees it there instead of only behind «Название, теория, домашка».
+const writtenHomework = reactive<Record<number, string | null | undefined>>({});
+async function loadWrittenHomework(lessonId: number) {
+  if (writtenHomework[lessonId] !== undefined) return;
+  writtenHomework[lessonId] = null;
+  try {
+    const full = await getTeacherLesson(lessonId);
+    writtenHomework[lessonId] = hasText(full.homework_assignment) ? full.homework_assignment : null;
+  } catch {
+    delete writtenHomework[lessonId];
+  }
+}
+watch(
+  () => Object.entries(lessonStep).filter(([, step]) => step === "homework").map(([id]) => Number(id)),
+  (ids) => ids.forEach((id) => void loadWrittenHomework(id)),
+);
 
 function stepOf(lessonId: number): LessonStep {
   return lessonStep[lessonId] ?? "video";
@@ -376,14 +404,18 @@ async function saveLesson(lessonId: number) {
   const ok = await guarded("Не удалось сохранить урок", () =>
     updateLesson(lessonId, {
       title: form.title,
-      description: form.description || undefined,
-      homework_assignment: form.homework || undefined,
+      // "" when emptied, so deleting the text really removes it (undefined
+      // meant "unchanged" and the old text stayed).
+      description: hasText(form.description) ? form.description : "",
+      homework_assignment: hasText(form.homework) ? form.homework : "",
       // Always sent: "" is how the teacher removes a YouTube link.
       video_url: form.video.trim(),
     }),
   );
   if (!ok) return;
   form.open = false;
+  delete writtenHomework[lessonId];
+  if (stepOf(lessonId) === "homework") void loadWrittenHomework(lessonId);
   await load();
 }
 
@@ -950,6 +982,40 @@ async function handleCreateLesson(sectionId: number) {
                       <ClipboardCheck :size="15" :stroke-width="1.8" class="text-ink-3" />
                       Домашнее задание с автопроверкой
                       <span class="font-normal text-ink-3">— пропуски, тесты, эссе, фото; сроки и попытки</span>
+                    </p>
+                    <div
+                      v-if="writtenHomework[lesson.id]"
+                      class="mb-4 space-y-3 rounded-xl border-2 border-amber-300/70 bg-amber-50/60 p-4 dark:border-amber-400/30 dark:bg-amber-400/5"
+                    >
+                      <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p class="font-semibold text-ink">Письменное домашнее задание</p>
+                          <p class="text-sm text-ink-2">
+                            Ученики видят его на странице урока и присылают ответ текстом или файлом. Проверяете вы — в разделе «Домашки».
+                          </p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            class="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-paper px-3 text-sm font-semibold text-ink hover:border-moss/50"
+                            @click="startEditLesson(lesson.id)"
+                          >
+                            <Pencil :size="14" :stroke-width="1.8" /> Изменить текст
+                          </button>
+                          <router-link
+                            to="/teacher/homework"
+                            class="inline-flex min-h-10 items-center rounded-lg border border-line bg-paper px-3 text-sm font-semibold text-moss hover:border-moss/50"
+                          >
+                            Ответы учеников →
+                          </router-link>
+                        </div>
+                      </div>
+                      <div class="rounded-lg bg-paper p-3 text-ink">
+                        <RichContent :content="writtenHomework[lesson.id]" />
+                      </div>
+                    </div>
+                    <p v-else-if="writtenHomework[lesson.id] === null" class="mb-3 text-sm text-ink-3">
+                      Письменного задания (текст + ответ файлом) у урока нет. Добавить его можно через «Название, теория, домашка».
                     </p>
                     <HwBuilder :lesson-id="lesson.id" @changed="refreshLessonSummaries" />
                   </section>

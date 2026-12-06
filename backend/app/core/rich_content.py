@@ -58,3 +58,42 @@ def orphaned_image_paths(old_raw: str | None, new_raw: str | None) -> set[str]:
     document cannot render those images either way -- but it does mean a
     client that PATCHes garbage into `description` also drops its images."""
     return extract_image_paths(old_raw) - extract_image_paths(new_raw)
+
+
+def _has_visible(node: Any) -> bool:
+    if isinstance(node, list):
+        return any(_has_visible(n) for n in node)
+    if not isinstance(node, dict):
+        return False
+    if node.get("type") == "text":
+        return bool(str(node.get("text") or "").strip())
+    if node.get("type") == "table":
+        return True
+    if node.get("content"):
+        return _has_visible(node.get("content"))
+    # A leaf with meaning of its own (image, formula, divider…); only empty
+    # containers and line breaks count as nothing.
+    return node.get("type") not in _EMPTY_LEAVES
+
+
+_EMPTY_LEAVES = {
+    "doc", "paragraph", "heading", "hardBreak", "blockquote", "bulletList", "orderedList",
+    "listItem", "taskList", "taskItem", "codeBlock", "callout",
+}
+
+
+def has_rich_text(raw: str | None) -> bool:
+    """Whether a description/homework field holds anything a student would
+    see. An editor opened and left empty saves an empty document ('{"type":
+    "doc","content":[{"type":"paragraph"}]}'), which must not count as
+    homework. Legacy plain text counts when it isn't blank. Mirrors
+    isRichDocEmpty in frontend/src/utils/richContent.ts."""
+    if not raw or not raw.strip():
+        return False
+    try:
+        document = json.loads(raw)
+    except (ValueError, TypeError):
+        return True  # legacy plain text
+    if not isinstance(document, dict):
+        return bool(raw.strip())
+    return _has_visible(document)
