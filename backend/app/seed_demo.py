@@ -937,6 +937,7 @@ def print_accounts(plans: list[StudentPlan]) -> None:
     print(line)
     bg = [p for p in plans if p.key.startswith("bg")]
     print(f"Ещё {len(bg)} учеников для рейтинга: {bg[0].phone} … {bg[-1].phone}, тот же пароль.")
+    print("Через несколько дней сроки устареют: освежить даты, ничего не удаляя, -- python -m app.demo_refresh --apply")
 
 
 async def main() -> None:
