@@ -67,9 +67,19 @@ def _has_visible(node: Any) -> bool:
         return False
     if node.get("type") == "text":
         return bool(str(node.get("text") or "").strip())
-    if node.get("type") in ("image", "horizontalRule", "table"):
+    if node.get("type") == "table":
         return True
-    return _has_visible(node.get("content"))
+    if node.get("content"):
+        return _has_visible(node.get("content"))
+    # A leaf with meaning of its own (image, formula, divider…); only empty
+    # containers and line breaks count as nothing.
+    return node.get("type") not in _EMPTY_LEAVES
+
+
+_EMPTY_LEAVES = {
+    "doc", "paragraph", "heading", "hardBreak", "blockquote", "bulletList", "orderedList",
+    "listItem", "taskList", "taskItem", "codeBlock", "callout",
+}
 
 
 def has_rich_text(raw: str | None) -> bool:

@@ -17,12 +17,17 @@ def test_empty_values():
 
 def test_empty_editor_doc_is_not_text():
     assert not has_rich_text(doc({"type": "paragraph"}))
+    assert not has_rich_text(doc({"type": "paragraph", "content": [{"type": "hardBreak"}]}))
+    assert not has_rich_text(doc({"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph"}]}]}))
     assert not has_rich_text(doc({"type": "paragraph", "content": [{"type": "text", "text": "  "}]}))
 
 
 def test_real_content():
     assert has_rich_text(doc({"type": "paragraph", "content": [{"type": "text", "text": "Решить №5"}]}))
     assert has_rich_text(doc({"type": "image", "attrs": {"src": "/x.png"}}))
+    # A formula alone is real homework (Codex review on #40).
+    assert has_rich_text(doc({"type": "paragraph", "content": [{"type": "inlineMath", "attrs": {"latex": "x^2"}}]}))
+    assert has_rich_text(doc({"type": "blockMath", "attrs": {"latex": "\\frac{1}{2}"}}))
 
 
 def test_legacy_plain_text():

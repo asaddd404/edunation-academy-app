@@ -74,12 +74,20 @@ export function plainTextToDoc(text: string): RichNode {
 /** A TipTap doc can be "non-empty" structurally while rendering to nothing
  * (one empty paragraph is what a cleared editor emits). Used to decide
  * whether to show the description block at all. */
+const EMPTY_LEAVES = new Set([
+  "doc", "paragraph", "heading", "hardBreak", "blockquote", "bulletList", "orderedList",
+  "listItem", "taskList", "taskItem", "codeBlock", "callout",
+]);
+
 export function isRichDocEmpty(doc: RichNode): boolean {
   const hasVisible = (node: RichNode): boolean => {
     if (node.type === "text") return Boolean(node.text && node.text.trim());
-    // Leaf nodes that carry meaning without text of their own.
-    if (node.type === "image" || node.type === "horizontalRule" || node.type === "table") return true;
-    return (node.content ?? []).some(hasVisible);
+    if (node.type === "table") return true;
+    if (node.content && node.content.length) return node.content.some(hasVisible);
+    // A leaf that carries meaning without text of its own: an image, a
+    // formula (inlineMath/blockMath), a divider… Only empty containers
+    // (a blank paragraph or list) and line breaks count as nothing.
+    return !EMPTY_LEAVES.has(node.type);
   };
   return !hasVisible(doc);
 }
