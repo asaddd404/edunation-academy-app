@@ -235,8 +235,14 @@ function correctText(p: HwProblem): string | null {
                 </div>
                 <span v-if="r.state === 'manual_pending'" class="badge bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">Ждёт вашей проверки</span>
                 <span v-if="r.flags.length" class="badge bg-amber-100 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">⚑ Возможно, списывал(а)</span>
-                <span class="min-w-[5.5rem] rounded-xl px-3 py-2 text-center font-bold" :class="gradeClass(r)">
-                  {{ r.result ? (r.result.grade != null ? `${r.result.grade}/100` : "…") : "не сдано" }}
+                <!-- No grade yet: the «Ждёт вашей проверки» badge already says
+                     so, and a grey «…» pill read as a menu button on a phone. -->
+                <span
+                  v-if="!r.result || r.result.grade != null"
+                  class="min-w-[5.5rem] rounded-xl px-3 py-2 text-center font-bold"
+                  :class="gradeClass(r)"
+                >
+                  {{ r.result ? `${r.result.grade}/100` : "не сдано" }}
                 </span>
                 <button type="button" class="btn-ghost min-h-11" :aria-expanded="openId === r.student.id" @click="openId = openId === r.student.id ? null : r.student.id">
                   {{ openId === r.student.id ? "Свернуть" : r.result ? "Подробнее" : "Продлить срок" }}

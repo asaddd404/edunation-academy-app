@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isAxiosError } from "axios";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, nextTick, onMounted, reactive, ref, watch } from "vue";
 
 import {
   getHomeworkState,
@@ -124,6 +124,9 @@ async function start() {
     syncClock(a.server_now);
     attempt.value = a;
     fillAnswers(a);
+    // Let the answers watcher see the freshly filled answers while not yet
+    // running, so starting doesn't read as «Изменено» and save straight away.
+    await nextTick();
     awayCount.value = 0;
     saveState.value = "saved";
     mode.value = "running";

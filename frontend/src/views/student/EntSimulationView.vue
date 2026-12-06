@@ -92,6 +92,9 @@ function isAnswered(question: EntQuestionStudent): boolean {
 }
 
 const answeredCount = computed(() => questions.value.filter(isAnswered).length);
+const onlyWrong = ref(false);
+const wrongAnswers = computed(() => (result.value?.answers ?? []).filter((a) => !a.is_correct));
+const shownAnswers = computed(() => (onlyWrong.value ? wrongAnswers.value : (result.value?.answers ?? [])));
 const unansweredCount = computed(() => questions.value.length - answeredCount.value);
 const answeredPercent = computed(() => scorePercent(answeredCount.value, questions.value.length));
 
@@ -661,7 +664,7 @@ function timingLabel(r: EntSimulationResult): string {
             <p class="mb-3 text-xs uppercase tracking-wide text-ink-3">По предметам</p>
             <div class="space-y-2.5">
               <div v-for="row in resultBySubject" :key="row.name" class="flex items-center gap-3 text-sm">
-                <span class="w-28 shrink-0 truncate text-ink-2 sm:w-40">{{ capitalize(row.name) }}</span>
+                <span class="w-32 shrink-0 leading-snug text-ink-2 sm:w-44">{{ capitalize(row.name) }}</span>
                 <div class="h-2 flex-1 overflow-hidden rounded-full bg-paper-2">
                   <div
                     class="h-full rounded-full transition-[width] duration-700 ease-out"
@@ -675,10 +678,30 @@ function timingLabel(r: EntSimulationResult): string {
           </div>
         </section>
 
-        <p class="text-sm font-medium text-ink">Разбор ответов</p>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-sm font-medium text-ink">Разбор ответов</p>
+          <!-- A full ЕНТ is 120 questions: on a phone that is a very long
+               scroll to find the few that went wrong. -->
+          <div v-if="wrongAnswers.length && wrongAnswers.length < result.answers.length" class="inline-flex rounded-xl border border-line bg-paper-2 p-1 text-sm">
+            <button
+              v-for="opt in ([
+                { key: false, label: `Все (${result.answers.length})` },
+                { key: true, label: `Ошибки (${wrongAnswers.length})` },
+              ] as const)"
+              :key="String(opt.key)"
+              type="button"
+              class="min-h-9 rounded-lg px-3 font-medium"
+              :class="onlyWrong === opt.key ? 'bg-paper text-ink shadow-sm' : 'text-ink-2'"
+              :aria-pressed="onlyWrong === opt.key"
+              @click="onlyWrong = opt.key"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
 
         <section
-          v-for="answer in result.answers"
+          v-for="answer in shownAnswers"
           :key="answer.question_id"
           class="card space-y-2 border-l-[3px] p-4"
           :class="
