@@ -103,16 +103,23 @@ let inFlight = false;
 let again = false;
 let submitting = false;
 
-function fillAnswers(a: HwAttempt) {
+/** Returns whether an «order» task was given its displayed order here --
+ * an answer the server doesn't have yet, so it has to be saved. */
+function fillAnswers(a: HwAttempt): boolean {
+  let seeded = false;
   for (const key of Object.keys(answers)) delete answers[key];
   for (const task of a.tasks) {
     const stored = a.answers[String(task.id)];
     const copy: HwAnswer = stored ? JSON.parse(JSON.stringify(stored)) : {};
     // The list as shown is a valid first answer: untouched still counts
     // whatever already stands in the right place.
-    if (task.type === "order" && !copy.order?.length) copy.order = (task.items ?? []).map((i) => i.id);
+    if (task.type === "order" && !copy.order?.length) {
+      copy.order = (task.items ?? []).map((i) => i.id);
+      seeded = true;
+    }
     answers[String(task.id)] = copy;
   }
+  return seeded;
 }
 
 async function start() {
@@ -123,9 +130,9 @@ async function start() {
     const a = await startHomework(props.lessonId);
     syncClock(a.server_now);
     attempt.value = a;
-    fillAnswers(a);
+    const seeded = fillAnswers(a);
     // Let the answers watcher see the freshly filled answers while not yet
-    // running, so starting doesn't read as «Изменено» and save straight away.
+    // running, so starting doesn't read as «Изменено».
     await nextTick();
     awayCount.value = 0;
     saveState.value = "saved";
@@ -133,6 +140,10 @@ async function start() {
     periodic = setInterval(() => {
       if (saveState.value === "dirty") void save();
     }, 20_000);
+    // The shown order of an untouched «order» task counts as its answer
+    // (and earns partial credit), so the server must have it even if the
+    // student never touches it and the time runs out.
+    if (seeded) void save();
     root.value?.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
     actionError.value = describeApiError(e, "Не удалось начать.");
